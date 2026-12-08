@@ -219,20 +219,20 @@ def test_cli_parser_requires_step():
 
 def test_parse_only_splits_dedupes_and_validates():
     import argparse
-    from common.cli import parse_only
+    from common.cli import parse_fields
 
     choices = ("album", "genre", "title")
-    assert parse_only("Title, genre,title", choices) == ("title", "genre")
+    assert parse_fields("Title, genre,title", choices) == ("title", "genre")
     with pytest.raises(argparse.ArgumentTypeError, match="'year'"):
-        parse_only("title, year", choices)
+        parse_fields("title, year", choices)
     with pytest.raises(argparse.ArgumentTypeError):
-        parse_only(" , ", choices)
+        parse_fields(" , ", choices)
 
 
 def test_scan_fields_keeps_canonical_order():
     from common.queue import scan_fields
 
     keys = ("album", "genre", "title")
-    assert scan_fields(keys, Namespace(only=None)) == keys
-    assert scan_fields(keys, Namespace(only=("title", "album"))) == \
+    assert scan_fields(keys, Namespace(fields=None)) == keys
+    assert scan_fields(keys, Namespace(fields=("title", "album"))) == \
         ("album", "title")

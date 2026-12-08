@@ -47,10 +47,10 @@ def blank_to_none(value):
 
 
 def scan_fields(keys, args):
-    """`keys`, cut down to the `--only` fields, if any were given."""
-    if not args.only:
+    """`keys`, cut down to the `--fields` list, if one were given."""
+    if not args.fields:
         return keys
-    return tuple(k for k in keys if k in args.only)
+    return tuple(k for k in keys if k in args.fields)
 
 
 def restrict_updates(updates, keys):

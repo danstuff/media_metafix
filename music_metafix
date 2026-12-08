@@ -51,7 +51,7 @@ from common import check as chk
 from common.cli import (
     DEFAULT_TMP_DIR, SCAN_SUBFOLDER_HELP, SCANNED_ROOT_HELP,
     add_check_parser, add_convert_parser, add_dir_arg, add_dry_run_arg,
-    add_only_arg, add_queue_arg, add_root_arg, add_subfolder_arg,
+    add_fields_arg, add_queue_arg, add_root_arg, add_subfolder_arg,
     build_parser, run_step,
 )
 from common.ffmpeg import (
@@ -754,13 +754,13 @@ def compute_scan_change(root, path, args, cache):
 
 def run_scan(args):
     """Queue changes for every file, plus album art unless --no-art.
-    An album with any change is queued whole. With --subfolder, only
+    An album with any change is queued whole. With --only, only
     its files are scanned, and all of them are queued."""
     if not configure_musicbrainz(args.musicbrainz_contact):
         missing_package("musicbrainzngs", "musicbrainzngs",
                         "text-search recognition disabled.")
-    if args.only:
-        note(f"only scanning {', '.join(args.only)}.")
+    if args.fields:
+        note(f"only scanning {', '.join(args.fields)}.")
     root = Path(args.root)
     subfolder = resolve_subfolder(root, args.subfolder)
     if subfolder:
@@ -771,7 +771,7 @@ def run_scan(args):
         lambda path: compute_scan_change(root, path, args, cache),
         "Music", album_group_key, write_all=subfolder is not None,
     )
-    if not (args.no_art or args.only):
+    if not (args.no_art or args.fields):
         queue_album_art(root, args.art_dir, args.art_fn,
                         args.musicbrainz_contact, subfolder)
     print_scan_summary(counts, args)
@@ -1244,7 +1244,7 @@ def add_scan_args(subparsers):
     add_root_arg(scan_p, ROOT_HELP)
     add_queue_arg(scan_p, "Where to write queued changes")
     add_album_art_args(scan_p)
-    add_only_arg(scan_p, QUEUE_FIELDS, "album art")
+    add_fields_arg(scan_p, QUEUE_FIELDS, "album art")
     add_subfolder_arg(scan_p, SUBFOLDER_EXAMPLE, SCAN_SUBFOLDER_HELP)
     scan_p.add_argument(
         "--musicbrainz-contact",

@@ -291,7 +291,7 @@ def test_scan_queues_musicbrainz_changes_and_art(mmf, fake_mb, monkeypatch,
         root=str(root), queue=str(queue), no_art=False,
         art_dir=str(art_dir), art_fn="art.jpg",
         musicbrainz_contact="me@example.com", no_musicbrainz=False,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     assert mmf.load_queue(queue) == {"Artist A/Album/02 - second.mp3": {
         "album": "Album", "artist": "Artist A, Guest", "genre": "Hip Hop",
@@ -314,7 +314,7 @@ def test_scan_only_queues_given_fields(mmf, fake_mb, monkeypatch, tmp_path):
         root=str(root), queue=str(queue), no_art=False,
         art_dir=str(art_dir), art_fn="art.jpg",
         musicbrainz_contact="me@example.com", no_musicbrainz=False,
-        only=("genre", "title"), subfolder=None,
+        fields=("genre", "title"), subfolder=None,
     ))
     assert mmf.load_queue(queue) == {
         "Artist A/Album/01 - first song.mp3": {
@@ -324,7 +324,7 @@ def test_scan_only_queues_given_fields(mmf, fake_mb, monkeypatch, tmp_path):
             "genre": "Hip Hop", "title": "Second Song",
         },
     }
-    assert not art_dir.exists()  # --only skips album art
+    assert not art_dir.exists()  # --fields skips album art
 
 
 @needs_ffmpeg
@@ -336,7 +336,7 @@ def test_scan_only_folder_fields_skips_musicbrainz(mmf, fake_mb, tmp_path):
     mmf.run_scan(Namespace(
         root=str(root), queue=str(queue), no_art=True,
         musicbrainz_contact="me@example.com", no_musicbrainz=False,
-        only=("album",), subfolder=None,
+        fields=("album",), subfolder=None,
     ))
     assert mmf.load_queue(queue) == {
         "Artist A/Album/01 - first song.mp3": {"album": "Album"},
@@ -357,7 +357,7 @@ def test_scan_subfolder_queues_every_file_in_it(mmf, fake_mb, tmp_path):
         mmf.run_scan(Namespace(
             root=str(root), queue=str(queue), no_art=True,
             musicbrainz_contact="me@example.com", no_musicbrainz=False,
-            only=("album",), subfolder=subfolder,
+            fields=("album",), subfolder=subfolder,
         ))
         return mmf.load_queue(queue)
 
@@ -371,13 +371,20 @@ def test_scan_subfolder_queues_every_file_in_it(mmf, fake_mb, tmp_path):
     }
 
 
-def test_scan_only_arg(mmf):
+def test_scan_fields_arg(mmf):
     parser = mmf.build_arg_parser()
-    args = parser.parse_args(["scan", "r", "--only", "title, genre"])
-    assert args.only == ("title", "genre")
-    assert parser.parse_args(["scan", "r"]).only is None
+    args = parser.parse_args(["scan", "r", "--fields", "title, genre"])
+    assert args.fields == ("title", "genre")
+    assert parser.parse_args(["scan", "r"]).fields is None
     with pytest.raises(SystemExit):
-        parser.parse_args(["scan", "r", "--only", "year"])
+        parser.parse_args(["scan", "r", "--fields", "year"])
+
+
+def test_only_arg_sets_subfolder(mmf):
+    parser = mmf.build_arg_parser()
+    args = parser.parse_args(["scan", "r", "--only", "Eagles"])
+    assert args.subfolder == "Eagles"
+    assert parser.parse_args(["rename", "r", "%%title"]).subfolder is None
 
 
 @needs_ffmpeg
@@ -390,7 +397,7 @@ def test_scan_queues_existing_tags_when_unmatched(mmf, tmp_path, capsys):
     mmf.run_scan(Namespace(
         root=str(root), queue=str(queue), no_art=True,
         musicbrainz_contact="me@example.com", no_musicbrainz=True,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     assert mmf.load_queue(queue) == {"Artist A/Album/03 - song.mp3": {
         "album": "Album", "artist": "Artist A", "genre": None,
@@ -413,7 +420,7 @@ def test_scan_writes_null_genre_for_untagged_albums(mmf, fake_mb,
     mmf.run_scan(Namespace(
         root=str(root), queue=str(queue), no_art=True,
         musicbrainz_contact="me@example.com", no_musicbrainz=False,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     text = queue.read_text(encoding="utf-8")
     assert "  genre: null\n" in text
@@ -434,7 +441,7 @@ def test_scan_numbers_disc_folders_across_the_album(mmf, fake_mb,
     mmf.run_scan(Namespace(
         root=str(root), queue=str(queue), no_art=True,
         musicbrainz_contact="me@example.com", no_musicbrainz=False,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     entries = mmf.load_queue(queue)
     assert fake_mb.searches == [("Artist A", "Album")]
@@ -674,7 +681,7 @@ def test_scan_with_custom_art_filename(mmf, fake_mb, monkeypatch,
         root=str(root), queue=str(tmp_path / "q.yml"), no_art=False,
         art_dir=str(art_dir), art_fn="cover.png",
         musicbrainz_contact="me@example.com", no_musicbrainz=True,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     assert sorted(p.relative_to(art_dir).as_posix()
                   for p in art_dir.rglob("*.*")) == ["A/No Cover/cover.png"]

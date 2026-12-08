@@ -78,18 +78,18 @@ review, and downloads album art (for music) or missing subtitles (for TV) into
 delete a field to skip that change, or an entry to skip that file;
 delete a downloaded file to skip it too.
 
-To scan only some fields, pass `--only` a comma-separated list, e.g.
-`music_metafix scan /music --only "title, genre"`. The queue then holds
+To scan only some fields, pass `--fields` a comma-separated list, e.g.
+`music_metafix scan /music --fields "title, genre"`. The queue then holds
 just those fields, and art/subtitle downloads are skipped.
 
-To scan just part of the library, pass `--subfolder` a folder inside
+To scan just part of the library, pass `--only` a folder inside
 root, either relative to root or as a path, e.g.
-`music_metafix scan /music --subfolder "Eagles"` (an artist) or
-`tv_metafix scan /videos --subfolder "Futurama/Season 02"` (a season).
+`music_metafix scan /music --only "Eagles"` (an artist) or
+`tv_metafix scan /videos --only "Futurama/Season 02"` (a season).
 Every file in it is queued, even ones that are already correct, so you
 can review the whole folder. Queue paths stay relative to root, so
 `check`, `fingerprint` and `apply` work as usual with the same root.
-`normalize`, `convert` and `rename` take `--subfolder` too, to work on
+`normalize`, `convert` and `rename` take `--only` too, to work on
 just that folder.
 
 `apply` writes the queue, then copies in the art or embeds the subtitles. 

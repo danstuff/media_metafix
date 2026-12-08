@@ -35,7 +35,7 @@ def add_dry_run_arg(subparser):
     )
 
 
-def parse_only(text, choices):
+def parse_fields(text, choices):
     """"title, genre" -> ("title", "genre"), each one of `choices`."""
     fields = []
     for part in text.split(","):
@@ -54,12 +54,12 @@ def parse_only(text, choices):
     return tuple(fields)
 
 
-def add_only_arg(subparser, choices, skipped):
-    """`--only "title, genre"`: scan just these queue fields.
-    `skipped` names the downloads --only also turns off."""
+def add_fields_arg(subparser, choices, skipped):
+    """`--fields "title, genre"`: scan just these queue fields.
+    `skipped` names the downloads --fields also turns off."""
     subparser.add_argument(
-        "--only", metavar="FIELDS",
-        type=lambda text: parse_only(text, choices),
+        "--fields", metavar="FIELDS",
+        type=lambda text: parse_fields(text, choices),
         help="Only look for changes to these comma-separated fields "
              f"({', '.join(choices)}); the queue holds just them, and "
              f"{skipped} is skipped.",
@@ -72,10 +72,10 @@ SCAN_SUBFOLDER_HELP = (
 
 
 def add_subfolder_arg(subparser, example, extra=""):
-    """`--subfolder PATH`: work on only one folder of the library.
+    """`--only PATH`: work on only one folder of the library.
     `example` names a folder; `extra` is appended to the help."""
     subparser.add_argument(
-        "--subfolder", metavar="PATH",
+        "--only", metavar="PATH", dest="subfolder",
         help=f"Only work on this folder inside root (e.g. {example}), "
              f"given relative to root or as a path.{extra}",
     )

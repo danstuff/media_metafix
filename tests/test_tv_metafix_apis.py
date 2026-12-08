@@ -242,7 +242,7 @@ def test_scan_uses_tmdb(tmf, fake_api, tmp_path):
     tmf.run_scan(Namespace(
         root=str(root), queue=str(queue), tmdb_api_key="key",
         no_tvmaze=True, no_subs=True,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
     ))
     assert tmf.load_queue(queue) == {
         "Harry Potter/Sorcerers Stone (2001).mkv": {
@@ -266,12 +266,12 @@ def test_scan_only_queues_given_fields(tmf, fake_api, tmp_path):
     queue = tmp_path / "q.yml"
     tmf.run_scan(Namespace(
         root=str(root), queue=str(queue), tmdb_api_key="key",
-        no_tvmaze=True, no_subs=False, only=("year",), subfolder=None,
+        no_tvmaze=True, no_subs=False, fields=("year",), subfolder=None,
     ))
     assert tmf.load_queue(queue) == {
         "Harry Potter/Sorcerers Stone (2001).mkv": {"year": 2001},
     }
-    assert api.requests_to("/subtitles") == []  # --only skips subtitles
+    assert api.requests_to("/subtitles") == []  # --fields skips subtitles
 
 
 @needs_ffmpeg
@@ -282,7 +282,7 @@ def test_scan_only_folder_fields_skips_lookups(tmf, fake_api, tmp_path):
     queue = tmp_path / "q.yml"
     tmf.run_scan(Namespace(
         root=str(root), queue=str(queue), tmdb_api_key="key",
-        no_tvmaze=False, no_subs=True, only=("show", "season"),
+        no_tvmaze=False, no_subs=True, fields=("show", "season"),
         subfolder=None,
     ))
     assert tmf.load_queue(queue) == {
@@ -402,7 +402,7 @@ def scan_args(root, tmp_path, lang="en"):
     return Namespace(
         root=str(root), queue=str(tmp_path / "q.yml"), tmdb_api_key=None,
         no_tvmaze=True, no_subs=False, sub_lang=lang,
-        only=None, subfolder=None,
+        fields=None, subfolder=None,
         subs_dir=str(tmp_path / "subtitles"),
         opensubtitles_api_key="key", opensubtitles_username=None,
     )
