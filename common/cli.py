@@ -66,6 +66,21 @@ def add_only_arg(subparser, choices, skipped):
     )
 
 
+SCAN_SUBFOLDER_HELP = (
+    " Every file in it is queued, even if already correct."
+)
+
+
+def add_subfolder_arg(subparser, example, extra=""):
+    """`--subfolder PATH`: work on only one folder of the library.
+    `example` names a folder; `extra` is appended to the help."""
+    subparser.add_argument(
+        "--subfolder", metavar="PATH",
+        help=f"Only work on this folder inside root (e.g. {example}), "
+             f"given relative to root or as a path.{extra}",
+    )
+
+
 def add_check_parser(subparsers):
     check_p = subparsers.add_parser(
         "check", help="Sanity-check a queued changes file.",
@@ -90,8 +105,10 @@ def run_step(parser, handlers, argv=None):
     return handlers[args.step](args)
 
 
-def add_convert_parser(subparsers, help_text, root_help, example):
-    """`convert <root> <from> <to>`; `example` is e.g. ("wma", "mp3")."""
+def add_convert_parser(subparsers, help_text, root_help, example,
+                       subfolder_example):
+    """`convert <root> <from> <to>`; `example` is e.g. ("wma", "mp3"),
+    `subfolder_example` as for add_subfolder_arg."""
     convert_p = subparsers.add_parser("convert", help=help_text)
     add_root_arg(convert_p, root_help)
     convert_p.add_argument(
@@ -101,4 +118,5 @@ def add_convert_parser(subparsers, help_text, root_help, example):
     convert_p.add_argument(
         "to_ext", metavar="to", help=f"Target extension, e.g. {example[1]}",
     )
+    add_subfolder_arg(convert_p, subfolder_example)
     add_dry_run_arg(convert_p)

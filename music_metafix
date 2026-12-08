@@ -49,16 +49,17 @@ from mutagen.id3 import TALB, TCON, TIT2, TPE1, TRCK
 
 from common import check as chk
 from common.cli import (
-    DEFAULT_TMP_DIR, SCANNED_ROOT_HELP, add_check_parser, add_convert_parser,
-    add_dir_arg, add_dry_run_arg, add_only_arg, add_queue_arg, add_root_arg,
+    DEFAULT_TMP_DIR, SCAN_SUBFOLDER_HELP, SCANNED_ROOT_HELP,
+    add_check_parser, add_convert_parser, add_dir_arg, add_dry_run_arg,
+    add_only_arg, add_queue_arg, add_root_arg, add_subfolder_arg,
     build_parser, run_step,
 )
 from common.ffmpeg import (
     replace_with, require_ffmpeg, run_ffmpeg, temp_output_path,
 )
 from common.files import (
-    iter_dirs, iter_files, iter_kept, iter_queued_files, load_mmfignore,
-    move, rename_target, with_extension,
+    iter_dirs, iter_files, iter_kept, iter_on_path, iter_queued_files,
+    load_mmfignore, move, rename_target, resolve_subfolder, with_extension,
 )
 from common.http import cached
 from common.queue import (
@@ -228,10 +229,14 @@ def render_filename(template, path, tags):
 # Root walking
 # ---------------------------------------------------------------------------
 
-def iter_albums(root, spec):
-    """(artist, album, album_dir) for every non-ignored album."""
-    for artist_dir in iter_kept(spec, root, iter_dirs(root)):
-        for album_dir in iter_kept(spec, root, iter_dirs(artist_dir)):
+def iter_albums(root, spec, subfolder=None):
+    """(artist, album, album_dir) for every non-ignored album (only
+    those in `subfolder`, a root/... artist or album folder, if
+    given)."""
+    for artist_dir in iter_on_path(
+            iter_kept(spec, root, iter_dirs(root)), subfolder):
+        for album_dir in iter_on_path(
+                iter_kept(spec, root, iter_dirs(artist_dir)), subfolder):
             yield artist_dir.name, album_dir.name, album_dir
 
 
@@ -239,11 +244,11 @@ def is_audio(path):
     return path.suffix.lower() in AUDIO_EXTENSIONS
 
 
-def iter_music_files(root):
-    """Every non-ignored audio file under root."""
+def iter_music_files(root, subfolder=None):
+    """Every non-ignored audio file under root (or `subfolder`)."""
     root = Path(root)
     spec = load_mmfignore(root)
-    for _artist, _album, album_dir in iter_albums(root, spec):
+    for _artist, _album, album_dir in iter_albums(root, spec, subfolder):
         files = filter(is_audio, iter_files(album_dir))
         yield from iter_kept(spec, root, files)
 
@@ -601,14 +606,15 @@ def album_art_available(contact):
     return True
 
 
-def queue_album_art(root, art_dir, filename, contact):
-    """Download cover art to art_dir/artist/album for every album
-    without a `filename` of its own."""
+def queue_album_art(root, art_dir, filename, contact, subfolder=None):
+    """Download cover art to art_dir/artist/album for every album (in
+    `subfolder`, if given) without a `filename` of its own."""
     if not album_art_available(contact):
         return
     root = Path(root)
     spec = load_mmfignore(root)
-    for artist_name, folder_name, album_dir in iter_albums(root, spec):
+    for artist_name, folder_name, album_dir in iter_albums(
+            root, spec, subfolder):
         if (album_dir / filename).exists():
             continue
         album_name, _offset = album_identity(album_dir)
@@ -748,22 +754,26 @@ def compute_scan_change(root, path, args, cache):
 
 def run_scan(args):
     """Queue changes for every file, plus album art unless --no-art.
-    An album with any change is queued whole."""
+    An album with any change is queued whole. With --subfolder, only
+    its files are scanned, and all of them are queued."""
     if not configure_musicbrainz(args.musicbrainz_contact):
         missing_package("musicbrainzngs", "musicbrainzngs",
                         "text-search recognition disabled.")
     if args.only:
         note(f"only scanning {', '.join(args.only)}.")
     root = Path(args.root)
+    subfolder = resolve_subfolder(root, args.subfolder)
+    if subfolder:
+        note(f"only scanning {subfolder.relative_to(root)}.")
     cache = {}
     counts = scan_to_queue(
-        args, iter_music_files(root),
+        args, iter_music_files(root, subfolder),
         lambda path: compute_scan_change(root, path, args, cache),
-        "Music", album_group_key,
+        "Music", album_group_key, write_all=subfolder is not None,
     )
     if not (args.no_art or args.only):
         queue_album_art(root, args.art_dir, args.art_fn,
-                        args.musicbrainz_contact)
+                        args.musicbrainz_contact, subfolder)
     print_scan_summary(counts, args)
 
 
@@ -1050,8 +1060,9 @@ def run_normalize(args):
     if not require_ffmpeg("normalize loudness"):
         return
     filter_arg = f"loudnorm=I={args.lufs}:TP=-1.5:LRA=11"
+    subfolder = resolve_subfolder(args.root, args.subfolder)
     process_each(
-        iter_music_files(args.root), str,
+        iter_music_files(args.root, subfolder), str,
         lambda path: reencode(path, filter_arg=filter_arg),
         "normalize", "track", args.dry_run,
     )
@@ -1067,8 +1078,9 @@ def run_convert(args):
     from_ext, to_ext = exts
     if from_ext not in AUDIO_EXTENSIONS:
         warn(f"{from_ext} isn't a recognized audio extension.")
+    subfolder = resolve_subfolder(args.root, args.subfolder)
     process_each(
-        with_extension(iter_music_files(args.root), from_ext),
+        with_extension(iter_music_files(args.root, subfolder), from_ext),
         lambda path: f"{path.name} -> {path.with_suffix(to_ext).name}",
         lambda path: reencode(path, new_suffix=to_ext),
         "convert", "track", args.dry_run,
@@ -1079,9 +1091,10 @@ def run_convert(args):
 # rename
 # ---------------------------------------------------------------------------
 
-def run_rename(root, template, dry_run=False):
-    """Rename every file under root from its tags via `template`."""
-    for path in iter_music_files(root):
+def run_rename(root, template, dry_run=False, subfolder=None):
+    """Rename every file under root (or `subfolder`, a root/... path)
+    from its tags via `template`."""
+    for path in iter_music_files(root, subfolder):
         handle = load_track(path)
         if handle is None:
             warn(f"Could not read tags, skipping: {path}")
@@ -1093,7 +1106,8 @@ def run_rename(root, template, dry_run=False):
 
 
 def run_rename_step(args):
-    run_rename(args.root, args.template, args.dry_run)
+    run_rename(args.root, args.template, args.dry_run,
+               resolve_subfolder(args.root, args.subfolder))
 
 
 # ---------------------------------------------------------------------------
@@ -1205,6 +1219,7 @@ def run_check_step(args):
 # ---------------------------------------------------------------------------
 
 ROOT_HELP = "Root folder containing artist/album/song files."
+SUBFOLDER_EXAMPLE = '"Eagles" or "Eagles/Hotel California"'
 
 
 def add_album_art_args(scan_p):
@@ -1230,6 +1245,7 @@ def add_scan_args(subparsers):
     add_queue_arg(scan_p, "Where to write queued changes")
     add_album_art_args(scan_p)
     add_only_arg(scan_p, QUEUE_FIELDS, "album art")
+    add_subfolder_arg(scan_p, SUBFOLDER_EXAMPLE, SCAN_SUBFOLDER_HELP)
     scan_p.add_argument(
         "--musicbrainz-contact",
         default=os.environ.get("MMF_MUSICBRAINZ_CONTACT"),
@@ -1276,13 +1292,14 @@ def add_normalize_args(subparsers):
         "--lufs", type=float, default=-16.0,
         help="Target loudness in LUFS (default: %(default)s)",
     )
+    add_subfolder_arg(normalize_p, SUBFOLDER_EXAMPLE)
     add_dry_run_arg(normalize_p)
 
 
 def add_convert_args(subparsers):
     add_convert_parser(
         subparsers, "Re-encode files, keeping their tags.", ROOT_HELP,
-        ("wma", "mp3"),
+        ("wma", "mp3"), SUBFOLDER_EXAMPLE,
     )
 
 
@@ -1297,6 +1314,7 @@ def add_rename_args(subparsers):
              "%%artist (main artist), %%features (featured artists), "
              "%%album, %%ext.",
     )
+    add_subfolder_arg(rename_p, SUBFOLDER_EXAMPLE)
     add_dry_run_arg(rename_p)
 
 

@@ -119,7 +119,7 @@ def test_scan_to_queue_outcomes(tmp_path, capsys):
     queue = tmp_path / "q.yml"
     args = Namespace(root=str(tmp_path), queue=str(queue))
     counts = scan_to_queue(args, ["x.mkv", "y.mkv", "z.mkv"], compute, "Video")
-    assert counts == {"error": 1, "ok": 1, "queued": 1}
+    assert counts == {"error": 1, "ok": 1, "queued": 1, "written": 1}
     captured = capsys.readouterr()
     assert "Unexpected error on x.mkv: bad tags" in captured.err
     assert "y.mkv: OK" in captured.out
@@ -136,10 +136,21 @@ def test_scan_to_queue_writes_whole_changed_groups(tmp_path):
     counts = scan_to_queue(
         args, paths, compute, "Video", lambda p: p.split("/")[0],
     )
-    assert counts == {"queued": 1, "ok": 4}
+    assert counts == {"queued": 1, "ok": 4, "written": 3}
     assert queue_body(queue) == (
         "A/1:\n  title: A/1\nA/2:\n  title: A/2\nA/3:\n  title: A/3\n"
     )
+
+
+def test_scan_to_queue_write_all_queues_unchanged(tmp_path):
+    queue = tmp_path / "q.yml"
+    args = Namespace(root=str(tmp_path), queue=str(queue))
+    counts = scan_to_queue(
+        args, ["a", "b"], lambda p: (p, {"title": p}, {}, False), "Video",
+        write_all=True,
+    )
+    assert counts == {"ok": 2, "written": 2}
+    assert queue_body(queue) == "a:\n  title: a\nb:\n  title: b\n"
 
 
 @needs_ffmpeg

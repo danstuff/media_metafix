@@ -33,8 +33,9 @@ from urllib.error import HTTPError, URLError
 
 from common import check as chk
 from common.cli import (
-    DEFAULT_TMP_DIR, SCANNED_ROOT_HELP, add_check_parser, add_convert_parser,
-    add_dir_arg, add_dry_run_arg, add_only_arg, add_queue_arg, add_root_arg,
+    DEFAULT_TMP_DIR, SCAN_SUBFOLDER_HELP, SCANNED_ROOT_HELP,
+    add_check_parser, add_convert_parser, add_dir_arg, add_dry_run_arg,
+    add_only_arg, add_queue_arg, add_root_arg, add_subfolder_arg,
     build_parser, run_step,
 )
 from common.ffmpeg import (
@@ -42,8 +43,8 @@ from common.ffmpeg import (
     temp_output_path,
 )
 from common.files import (
-    iter_dirs, iter_files, iter_kept, iter_queued_files, load_mmfignore,
-    move, rename_target, with_extension,
+    iter_dirs, iter_files, iter_kept, iter_on_path, iter_queued_files,
+    load_mmfignore, move, rename_target, resolve_subfolder, with_extension,
 )
 from common.http import cached, fetch, fetch_json
 from common.queue import (
@@ -103,15 +104,19 @@ def fields_for(kind):
     return EPISODE_FIELDS if kind == "episode" else MOVIE_FIELDS
 
 
-def iter_videos(root):
-    """Every non-ignored video at movie or episode depth."""
+def iter_videos(root, subfolder=None):
+    """Every non-ignored video at movie or episode depth (only those in
+    `subfolder`, a root/... show, series or season folder, if given)."""
     root = Path(root)
     spec = load_mmfignore(root)
-    for top in iter_kept(spec, root, iter_dirs(root)):
-        yield from iter_kept(spec, root, filter(is_video, iter_files(top)))
-        for season in iter_kept(spec, root, iter_dirs(top)):
-            files = filter(is_video, iter_files(season))
-            yield from iter_kept(spec, root, files)
+
+    def kept(paths):
+        return iter_on_path(iter_kept(spec, root, paths), subfolder)
+
+    for top in kept(iter_dirs(root)):
+        yield from kept(filter(is_video, iter_files(top)))
+        for season in kept(iter_dirs(top)):
+            yield from kept(filter(is_video, iter_files(season)))
 
 
 # ---------------------------------------------------------------------------
@@ -513,7 +518,9 @@ def season_group_key(root, path):
 
 def run_scan(args):
     """Queue changes for every video, and download subtitles unless
-    --no-subs. A season with any change is queued whole."""
+    --no-subs. A season with any change is queued whole. With
+    --subfolder, only its videos are scanned, and all of them are
+    queued."""
     if not require_ffmpeg("read tags"):
         return
     if not args.tmdb_api_key:
@@ -523,14 +530,18 @@ def run_scan(args):
     # Checked first, so a bad --sub-lang fails before the slow part.
     subtitles = None if args.no_subs or args.only else subtitle_setup(args)
     root = Path(args.root)
+    subfolder = resolve_subfolder(root, args.subfolder)
+    if subfolder:
+        note(f"only scanning {subfolder.relative_to(root)}.")
     cache = {}
     counts = scan_to_queue(
-        args, iter_videos(root),
+        args, iter_videos(root, subfolder),
         lambda path: compute_scan_change(root, path, args, cache),
         "Video", lambda path: season_group_key(root, path),
+        write_all=subfolder is not None,
     )
     if subtitles:
-        queue_subtitles(root, *subtitles, args.subs_dir)
+        queue_subtitles(root, *subtitles, args.subs_dir, subfolder)
     print_scan_summary(counts, args)
 
 
@@ -956,11 +967,12 @@ def subtitle_setup(args):
     return client, verified_language(client, args.sub_lang)
 
 
-def queue_subtitles(root, client, lang, subtitles_dir):
-    """Download `lang` subtitles for every video lacking them, stopping
-    at OpenSubtitles' daily download limit."""
+def queue_subtitles(root, client, lang, subtitles_dir, subfolder=None):
+    """Download `lang` subtitles for every video (in `subfolder`, if
+    given) lacking them, stopping at OpenSubtitles' daily download
+    limit."""
     counts = Counter()
-    for video in iter_videos(root):
+    for video in iter_videos(root, subfolder):
         try:
             counts[download_subtitle(
                 client, root, video,
@@ -1046,8 +1058,9 @@ def run_convert(args):
     if exts is None:
         return
     from_ext, to_ext = exts
+    subfolder = resolve_subfolder(args.root, args.subfolder)
     process_each(
-        with_extension(iter_videos(args.root), from_ext),
+        with_extension(iter_videos(args.root, subfolder), from_ext),
         lambda path: f"{path.name} -> {path.with_suffix(to_ext).name}",
         lambda path: convert_file(path, to_ext),
         "convert", "file", args.dry_run,
@@ -1086,11 +1099,16 @@ def rename_file(path, template, dry_run=False):
     move(path, new_path, dry_run)
 
 
-def iter_season_dirs(root):
-    """Every non-ignored show/season folder under `root`."""
+def iter_season_dirs(root, subfolder=None):
+    """Every non-ignored show/season folder under `root` (only those
+    in `subfolder`, a root/... path, if given)."""
     spec = load_mmfignore(root)
-    for show in iter_kept(spec, root, iter_dirs(root)):
-        yield from iter_kept(spec, root, iter_dirs(show))
+
+    def kept(paths):
+        return iter_on_path(iter_kept(spec, root, paths), subfolder)
+
+    for show in kept(iter_dirs(root)):
+        yield from kept(iter_dirs(show))
 
 
 def rename_season_dir(season_dir, template, dry_run=False):
@@ -1123,13 +1141,14 @@ def run_rename(args):
              "nothing to do.")
         return
     root = Path(args.root)
-    for path in iter_videos(root):
+    subfolder = resolve_subfolder(root, args.subfolder)
+    for path in iter_videos(root, subfolder):
         kind = kind_of(path.relative_to(root))
         template = args.episodes if kind == "episode" else args.movies
         if template:
             rename_file(path, template, args.dry_run)
     if args.season_folders:
-        for season_dir in list(iter_season_dirs(root)):
+        for season_dir in list(iter_season_dirs(root, subfolder)):
             rename_season_dir(season_dir, args.season_folders, args.dry_run)
 
 
@@ -1227,6 +1246,7 @@ def run_check(args):
 # ---------------------------------------------------------------------------
 
 ROOT_HELP = "Root folder of show/season/episode and series/movie files."
+SUBFOLDER_EXAMPLE = '"Futurama" or "Futurama/Season 02"'
 
 
 def add_opensubtitles_args(subparser, login=False):
@@ -1279,6 +1299,7 @@ def add_scan_args(subparsers):
         help="Don't look episodes up on TVmaze.",
     )
     add_only_arg(scan_p, ALL_FIELDS, "subtitle downloading")
+    add_subfolder_arg(scan_p, SUBFOLDER_EXAMPLE, SCAN_SUBFOLDER_HELP)
     add_subtitle_args(scan_p)
 
 
@@ -1306,7 +1327,7 @@ def add_apply_args(subparsers):
 def add_convert_args(subparsers):
     add_convert_parser(
         subparsers, "Remux files into another container.", ROOT_HELP,
-        ("avi", "mkv"),
+        ("avi", "mkv"), SUBFOLDER_EXAMPLE,
     )
 
 
@@ -1332,6 +1353,7 @@ def add_rename_args(subparsers):
              "Template defaults to 'Season %%season'. Placeholders: "
              "%%show, %%season.",
     )
+    add_subfolder_arg(rename_p, SUBFOLDER_EXAMPLE)
     add_dry_run_arg(rename_p)
 
 

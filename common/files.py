@@ -1,5 +1,6 @@
 """Walking a library root, .mmfignore rules, and renaming."""
 
+import sys
 from pathlib import Path
 
 from .ui import missing_package, report, warn
@@ -36,6 +37,38 @@ def is_ignored(spec, root, path):
     if path.is_dir():
         rel += "/"
     return spec.match_file(rel)
+
+
+def resolve_subfolder(root, subfolder):
+    """`subfolder` as root/<relative path>, or None if not given.
+    `subfolder` may be relative to root, or any path to a folder inside
+    root. Exits if it isn't a folder strictly inside root."""
+    if not subfolder:
+        return None
+    root = Path(root)
+    candidates = [root / subfolder, Path(subfolder)]
+    for candidate in candidates:
+        if not candidate.is_dir():
+            continue
+        try:
+            rel = candidate.resolve().relative_to(root.resolve())
+        except ValueError:
+            continue
+        if rel.parts:
+            return root / rel
+    sys.exit(f"Error: {subfolder!r} is not a folder inside {root}.")
+
+
+def on_path(path, subfolder):
+    """True if `path` is `subfolder`, inside it, or one of its parents
+    (so walking down to it), or if `subfolder` is None."""
+    return (subfolder is None or path == subfolder
+            or subfolder in path.parents or path in subfolder.parents)
+
+
+def iter_on_path(paths, subfolder):
+    """`paths` that lead to or lie within `subfolder` (see on_path)."""
+    return (p for p in paths if on_path(p, subfolder))
 
 
 def iter_dirs(path):

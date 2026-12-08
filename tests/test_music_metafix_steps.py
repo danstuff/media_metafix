@@ -59,6 +59,7 @@ def test_apply_writes_tags_and_art(mmf, tmp_path):
     mmf.run_apply(Namespace(
         root=str(root), queue=str(queue), art_dir=str(art_dir),
         dry_run=False,
+        subfolder=None,
     ))
     tags = read_tags(mmf, root / "Artist A" / "Album" / "01 - one.mp3")
     assert tags == {
@@ -90,12 +91,34 @@ def test_rename(mmf, tmp_path, capsys):
     assert (root / "Skip" / "Album" / "01 - x.mp3").exists()
 
 
+def test_steps_honor_subfolder(mmf, tmp_path, capsys):
+    root = tmp_path / "root"
+    inside = make_audio(root / "Artist A" / "Album" / "01 - in.mp3")
+    outside = make_audio(root / "Artist B" / "Album" / "01 - out.mp3")
+    for song in (inside, outside):
+        mmf.set_tags(mmf.load_track(song), TAGS)
+    sub = "Artist A/Album"
+    mmf.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=True,
+                                subfolder=sub))
+    mmf.run_convert(Namespace(root=str(root), from_ext="mp3",
+                              to_ext="flac", dry_run=True, subfolder=sub))
+    out = capsys.readouterr().out
+    assert "1 track(s) would be normalized" in out
+    assert "1 track(s) would be converted" in out
+    assert "out.mp3" not in out
+    mmf.run_rename_step(Namespace(root=str(root), template="%title",
+                                  dry_run=False, subfolder=sub))
+    assert (inside.parent / "Song.mp3").exists()
+    assert outside.exists()
+
+
 def test_convert_keeps_tags(mmf, tmp_path, capsys):
     root = tmp_path / "root"
     flac = make_audio(root / "Artist A" / "Album" / "song.flac")
     mmf.set_tags(mmf.load_track(flac), TAGS)
     mmf.run_convert(Namespace(
         root=str(root), from_ext="FLAC", to_ext="mp3", dry_run=False,
+        subfolder=None,
     ))
     assert "1 track(s) converted, 0 error(s)" in capsys.readouterr().out
     assert not flac.exists()
@@ -105,6 +128,7 @@ def test_convert_keeps_tags(mmf, tmp_path, capsys):
 def test_convert_same_format_is_noop(mmf, tmp_path, capsys):
     mmf.run_convert(Namespace(
         root=str(tmp_path), from_ext="mp3", to_ext=".MP3", dry_run=False,
+        subfolder=None,
     ))
     assert "nothing to do" in capsys.readouterr().err
 
@@ -113,7 +137,8 @@ def test_normalize_keeps_tags(mmf, tmp_path, capsys):
     root = tmp_path / "root"
     song = make_audio(root / "Artist A" / "Album" / "song.mp3")
     mmf.set_tags(mmf.load_track(song), TAGS)
-    mmf.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=False))
+    mmf.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=False,
+                                subfolder=None))
     assert "1 track(s) normalized, 0 error(s)" in capsys.readouterr().out
     assert read_tags(mmf, song) == TAGS
 
@@ -169,9 +194,11 @@ def test_dry_runs_change_nothing(mmf, tmp_path, capsys):
 
     mmf.run_apply(Namespace(root=str(root), queue=str(queue),
                             art_dir=str(tmp_path / "art"), dry_run=True))
-    mmf.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=True))
+    mmf.run_normalize(Namespace(root=str(root), lufs=-16.0, dry_run=True,
+                                subfolder=None))
     mmf.run_convert(Namespace(root=str(root), from_ext="mp3",
-                              to_ext="flac", dry_run=True))
+                              to_ext="flac", dry_run=True,
+                              subfolder=None))
     mmf.run_rename(root, "%title", dry_run=True)
 
     out = capsys.readouterr().out

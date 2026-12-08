@@ -98,6 +98,7 @@ def test_scan_leaves_disagreeing_episode(tmf, tmp_path, monkeypatch, capsys):
     tmf.run_scan(Namespace(
         root=str(root), queue=str(queue), tmdb_api_key=None,
         no_tvmaze=False, no_subs=True, dry_run=False, only=None,
+        subfolder=None,
     ))
     assert "TVmaze's S01E01 is 'Piotr Adamczyk/Daria Zawiałow', not " \
         "'George Carlin'" in capsys.readouterr().err
@@ -125,10 +126,43 @@ def test_scan_queues_whole_season(tmf, tmp_path, monkeypatch):
     tmf.run_scan(Namespace(
         root=str(root), queue=str(queue), tmdb_api_key=None,
         no_tvmaze=False, no_subs=True, dry_run=False, only=None,
+        subfolder=None,
     ))
     assert set(tmf.load_queue(queue)) == {
         "Show/Season 1/01 - Pilot.mkv", "Show/Season 1/02 - Diversity.mkv",
     }
+
+
+@needs_ffmpeg
+def test_scan_subfolder_queues_every_video_in_it(tmf, tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    make_video(root / "Show" / "Season 1" / "01 - Pilot.mkv")
+    make_video(root / "Other" / "Season 1" / "01 - Fine.mkv",
+               "-metadata", "show=Other", "-metadata", "season_number=1",
+               "-metadata", "episode_sort=1", "-metadata", "title=Fine")
+    make_video(root / "Other" / "Season 2" / "01 - Later.mkv")
+    make_video(root / "Other" / "Loose (2001).mkv")
+    monkeypatch.setattr(tmf, "tvmaze_episodes", lambda show, local: (
+        show, {(1, 1): "Fine", (2, 1): "Later"},
+    ))
+    queue = tmp_path / "changes.yml"
+
+    def scan(subfolder):
+        tmf.run_scan(Namespace(
+            root=str(root), queue=str(queue), tmdb_api_key=None,
+            no_tvmaze=False, no_subs=True, dry_run=False, only=None,
+            subfolder=subfolder,
+        ))
+        return set(tmf.load_queue(queue))
+
+    # Already correct, but still queued.
+    assert scan("Other/Season 1") == {"Other/Season 1/01 - Fine.mkv"}
+    assert scan(str(root / "Other")) == {
+        "Other/Loose (2001).mkv", "Other/Season 1/01 - Fine.mkv",
+        "Other/Season 2/01 - Later.mkv",
+    }
+    with pytest.raises(SystemExit):
+        scan("Missing")
 
 
 def test_oshash(tmf, tmp_path):
@@ -217,6 +251,7 @@ def test_scan_and_apply(tmf, tmp_path, monkeypatch):
     args = Namespace(
         root=str(root), queue=str(queue), tmdb_api_key=None,
         no_tvmaze=False, no_subs=True, dry_run=False, only=None,
+        subfolder=None,
         subs_dir=str(tmp_path / "subtitles"),
     )
     tmf.run_scan(args)
@@ -286,6 +321,7 @@ def test_convert_keeps_streams_and_tags(tmf, tmp_path, capsys):
     tmf.save_subtitle(path, b"1\n00:00:00,000 --> 00:00:00,500\nHi\n", "en")
     tmf.run_convert(Namespace(
         root=str(root), from_ext="mkv", to_ext="mp4", dry_run=False,
+        subfolder=None,
     ))
     assert "1 file(s) converted, 0 error(s)" in capsys.readouterr().out
     mp4 = path.with_suffix(".mp4")
@@ -303,6 +339,7 @@ def test_convert_failure_keeps_original(tmf, tmp_path, capsys):
     path = make_video(root / "Heat" / "Heat.mkv")
     tmf.run_convert(Namespace(
         root=str(root), from_ext="mkv", to_ext="webm", dry_run=False,
+        subfolder=None,
     ))
     out, err = capsys.readouterr()
     assert "Failed to convert" in err
@@ -320,7 +357,8 @@ def test_run_rename(tmf, tmp_path, capsys):
                              "title": "Two"})
     tmf.write_tags(movie, {"series": "Heat", "title": "Heat", "year": 1995})
     args = Namespace(root=str(root), episodes=None, movies=None,
-                     season_folders=None, dry_run=False)
+                     season_folders=None, dry_run=False,
+                     subfolder=None)
     tmf.run_rename(args)
     assert "nothing to do" in capsys.readouterr().err
     args.episodes = "%show S%seasonE%episode %title"
@@ -345,7 +383,7 @@ def test_run_rename_season_folders(tmf, tmp_path, capsys):
     make_video(root / "Heat" / "m.mkv")
     args = Namespace(root=str(root), episodes="E%episode",
                      movies=None, season_folders="Season %season",
-                     dry_run=True)
+                     dry_run=True, subfolder=None)
     tmf.run_rename(args)
     out, err = capsys.readouterr()
     assert "Would rename: S1 -> Season 01" in out
@@ -356,6 +394,36 @@ def test_run_rename_season_folders(tmf, tmp_path, capsys):
     assert (root / "Show" / "Season 01" / "E02.mkv").exists()
     assert mixed.is_dir()
     assert (root / "Heat" / "m.mkv").exists()
+
+
+@needs_ffmpeg
+def test_run_rename_subfolder(tmf, tmp_path):
+    root = tmp_path / "root"
+    for show in ("Show", "Other"):
+        tmf.write_tags(make_video(root / show / "S1" / "e.mkv"),
+                       {"show": show, "season": 1, "episode": 2})
+    movie = make_video(root / "Heat" / "m.mkv")
+    tmf.run_rename(Namespace(
+        root=str(root), episodes="E%episode", movies="%title",
+        season_folders="Season %season", dry_run=False,
+        subfolder=str(root / "Show"),
+    ))
+    assert (root / "Show" / "Season 01" / "E02.mkv").exists()
+    assert (root / "Other" / "S1" / "e.mkv").exists()
+    assert movie.exists()
+
+
+@needs_ffmpeg
+def test_convert_subfolder(tmf, tmp_path, capsys):
+    root = tmp_path / "root"
+    make_video(root / "Show" / "Season 1" / "e.mkv")
+    make_video(root / "Show" / "Season 2" / "f.mkv")
+    tmf.run_convert(Namespace(
+        root=str(root), from_ext="mkv", to_ext="mp4", dry_run=True,
+        subfolder="Show/Season 2",
+    ))
+    out = capsys.readouterr().out
+    assert "f.mkv -> f.mp4" in out and "e.mkv" not in out
 
 
 def test_season_folders_arg(tmf):
@@ -384,7 +452,7 @@ def test_scan_without_tvmaze_uses_filename(tmf, tmp_path, capsys):
     queue = tmp_path / "q.yml"
     tmf.run_scan(Namespace(root=str(root), queue=str(queue),
                            tmdb_api_key=None, no_tvmaze=True,
-                           no_subs=True, only=None))
+                           no_subs=True, only=None, subfolder=None))
     assert "No TVmaze match found" in capsys.readouterr().err
     assert tmf.load_queue(queue) == {"Show/Season 3/S03E07 - Seven.mkv": {
         "show": "Show", "season": 3, "episode": 7, "title": None,
@@ -437,10 +505,10 @@ def test_dry_runs_change_nothing(tmf, tmp_path, capsys):
     tmf.run_apply(Namespace(root=str(root), queue=str(queue), dry_run=True,
                             subs_dir=str(tmp_path / "subtitles")))
     tmf.run_convert(Namespace(root=str(root), from_ext="mkv", to_ext="mp4",
-                              dry_run=True))
+                              dry_run=True, subfolder=None))
     tmf.run_rename(Namespace(root=str(root), episodes=None,
                              movies="%title", season_folders=None,
-                             dry_run=True))
+                             dry_run=True, subfolder=None))
 
     out = capsys.readouterr().out
     assert f"Would apply: {movie}\n  series: Heat\n" in out

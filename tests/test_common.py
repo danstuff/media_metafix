@@ -1,9 +1,12 @@
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
 from common import check as chk
-from common.files import is_ignored, load_mmfignore
+from common.files import (
+    is_ignored, load_mmfignore, on_path, resolve_subfolder,
+)
 from common.queue import (
     build_queue_fields, load_queue, read_root_header, verify_queue_root,
     write_queue_entry,
@@ -97,6 +100,31 @@ def test_mmfignore_rules(tmp_path):
         if not is_ignored(spec, tmp_path, p)
     }
     assert kept == {".mmfignore", "keep", "keep/a.mkv"}
+
+
+def test_resolve_subfolder(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    (root / "Artist" / "Album").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    expected = root / "Artist" / "Album"
+    assert resolve_subfolder(root, None) is None
+    assert resolve_subfolder(root, "Artist/Album") == expected
+    assert resolve_subfolder(root, str(expected)) == expected
+    monkeypatch.chdir(root / "Artist")
+    assert resolve_subfolder(root, "Album") == expected
+    for bad in ("Nope", str(tmp_path / "outside"), str(root)):
+        with pytest.raises(SystemExit):
+            resolve_subfolder(root, bad)
+
+
+def test_on_path():
+    sub = Path("r/Artist/Album")
+    assert on_path(Path("r/Artist"), sub)
+    assert on_path(sub, sub)
+    assert on_path(sub / "song.mp3", sub)
+    assert not on_path(Path("r/Artist/Other"), sub)
+    assert not on_path(Path("r/Artist/song.mp3"), sub)
+    assert on_path(Path("r/anything"), None)
 
 
 def test_build_queue_fields_keeps_zero():

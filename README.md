@@ -82,6 +82,16 @@ To scan only some fields, pass `--only` a comma-separated list, e.g.
 `music_metafix scan /music --only "title, genre"`. The queue then holds
 just those fields, and art/subtitle downloads are skipped.
 
+To scan just part of the library, pass `--subfolder` a folder inside
+root, either relative to root or as a path, e.g.
+`music_metafix scan /music --subfolder "Eagles"` (an artist) or
+`tv_metafix scan /videos --subfolder "Futurama/Season 02"` (a season).
+Every file in it is queued, even ones that are already correct, so you
+can review the whole folder. Queue paths stay relative to root, so
+`check`, `fingerprint` and `apply` work as usual with the same root.
+`normalize`, `convert` and `rename` take `--subfolder` too, to work on
+just that folder.
+
 `apply` writes the queue, then copies in the art or embeds the subtitles. 
 
 `check` interactively flags things like duplicate or missing track/episode

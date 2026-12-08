@@ -115,24 +115,28 @@ def compute_entry(compute, path):
         return None
 
 
-def flush_group(queue_f, entries, counts):
-    """Queue every entry of a group if any changed, else report each
-    OK. `entries` is a list of (file, fields, previous, changed)."""
-    write_all = any(changed for *_rest, changed in entries)
+def flush_group(queue_f, entries, counts, write_all=False):
+    """Queue every entry of a group if any changed (or `write_all`),
+    else report each OK. `entries` is a list of (file, fields, previous,
+    changed)."""
+    write_all = write_all or any(changed for *_rest, changed in entries)
     for file, fields, previous, changed in entries:
         counts["queued" if changed else "ok"] += 1
         if write_all:
+            counts["written"] += 1
             write_queue_entry(queue_f, file, fields, previous)
         else:
             print(f"{file}: OK")
 
 
-def scan_to_queue(args, paths, compute, kind, group_key=None):
+def scan_to_queue(args, paths, compute, kind, group_key=None,
+                  write_all=False):
     """Write `compute(path)` for each of `paths` to args.queue.
     `compute` returns (file, fields, previous, changed). Paths with the
     same `group_key(path)` (default: each path alone) form a group,
     queued whole if any entry in it changed. Groups must be
-    contiguous in `paths`."""
+    contiguous in `paths`. `write_all` queues every entry, changed or
+    not."""
     group_key = group_key or (lambda path: path)
     counts = Counter()
     queue_path = Path(args.queue)
@@ -143,22 +147,22 @@ def scan_to_queue(args, paths, compute, kind, group_key=None):
         for path in paths:
             key = group_key(path)
             if key != group:
-                flush_group(queue_f, entries, counts)
+                flush_group(queue_f, entries, counts, write_all)
                 group, entries = key, []
             entry = compute_entry(compute, path)
             if entry is None:
                 counts["error"] += 1
             else:
                 entries.append(entry)
-        flush_group(queue_f, entries, counts)
+        flush_group(queue_f, entries, counts, write_all)
     return counts
 
 
 def print_scan_summary(counts, args):
-    if counts["queued"]:
+    if counts["written"]:
         script = sys.argv[0]
-        print(f"\n{counts['queued']} pending change(s) written to "
-              f"{args.queue}")
+        print(f"\n{counts['written']} entries ({counts['queued']} with "
+              f"pending changes) written to {args.queue}")
         print(
             "Review it, then optionally:\n"
             f"  {script} check {args.queue}\n"
